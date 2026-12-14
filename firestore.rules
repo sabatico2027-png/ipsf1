@@ -1,0 +1,715 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ====================
+    // Global Primitives
+    // ====================
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isBootstrapSuperAdmin() {
+      return isVerifiedUser() && request.auth.token.email in ['saba.ti.co.2027@gmail.com', 'ipsfcga@gmail.com'];
+    }
+
+    function hasUserProfile() {
+      return isSignedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function userData() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function userRole() {
+      return userData().role;
+    }
+
+    function hasBypassFlag() {
+      return ('is_approved_bypass' in userData()) && userData().is_approved_bypass == true;
+    }
+
+    // Admin Bypass: role == 'admin' (or legacy 'super_admin') or is_approved_bypass == true
+    function isAdmin() {
+      return isBootstrapSuperAdmin() || (
+        isVerifiedUser() && hasUserProfile() && (userRole() in ['admin', 'super_admin'] || hasBypassFlag())
+      );
+    }
+
+    function isStaffOrAdmin() {
+      return isAdmin() || (
+        isVerifiedUser() && hasUserProfile() &&
+        userRole() in ['staff', 'branch_director', 'department_manager', 'section_lead']
+      );
+    }
+
+    function isApprovedCommunityMember(communityId) {
+      return isAdmin() || (
+        isVerifiedUser() &&
+        communityId is string &&
+        communityId.size() >= 1 &&
+        communityId.size() <= 128 &&
+        exists(/databases/$(database)/documents/membership_requests/$(request.auth.uid + '_community_' + communityId)) &&
+        get(/databases/$(database)/documents/membership_requests/$(request.auth.uid + '_community_' + communityId)).data.status == 'approved'
+      );
+    }
+
+    function isApprovedGroupMember(groupId) {
+      return isAdmin() || (
+        isVerifiedUser() &&
+        groupId is string &&
+        groupId.size() >= 1 &&
+        groupId.size() <= 128 &&
+        exists(/databases/$(database)/documents/membership_requests/$(request.auth.uid + '_group_' + groupId)) &&
+        get(/databases/$(database)/documents/membership_requests/$(request.auth.uid + '_group_' + groupId)).data.status == 'approved'
+      );
+    }
+
+    // ====================
+    // Validation Blueprints
+    // ====================
+    function isValidUser(data) {
+      return data.keys().hasAll([
+        'uid', 'email', 'displayName', 'role', 'verifiedHours', 'pendingHours',
+        'twoFactorEnabled', 'status', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'uid', 'email', 'displayName', 'role', 'is_approved_bypass', 'orgBranchId', 'orgDepartmentId',
+        'orgSectionId', 'country', 'phone', 'preferredLanguage', 'skills',
+        'verifiedHours', 'pendingHours', 'twoFactorEnabled', 'status', 'createdAt', 'updatedAt'
+      ]) &&
+      data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+      data.email is string && data.email.size() >= 3 && data.email.size() <= 254 &&
+      data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+      data.role in ['admin', 'staff', 'volunteer', 'section_lead', 'department_manager', 'branch_director', 'super_admin'] &&
+      data.verifiedHours is number && data.verifiedHours >= 0 && data.verifiedHours <= 100000 &&
+      data.pendingHours is number && data.pendingHours >= 0 && data.pendingHours <= 100000 &&
+      data.twoFactorEnabled is bool &&
+      data.status in ['active', 'suspended'] &&
+      (!('is_approved_bypass' in data) || data.is_approved_bypass is bool) &&
+      (!('orgBranchId' in data) || (data.orgBranchId is string && data.orgBranchId.size() <= 128)) &&
+      (!('orgDepartmentId' in data) || (data.orgDepartmentId is string && data.orgDepartmentId.size() <= 128)) &&
+      (!('orgSectionId' in data) || (data.orgSectionId is string && data.orgSectionId.size() <= 128)) &&
+      (!('country' in data) || (data.country is string && data.country.size() <= 80)) &&
+      (!('phone' in data) || (data.phone is string && data.phone.size() <= 32)) &&
+      (!('preferredLanguage' in data) || data.preferredLanguage in ['ar', 'en']) &&
+      (!('skills' in data) || (data.skills is list && data.skills.size() <= 15 && (data.skills.size() == 0 || data.skills[0] is string)));
+    }
+
+    function isValidUserPublicProfile(data) {
+      return data.keys().hasAll([
+        'uid', 'displayName', 'role', 'verifiedHours', 'badgesCount', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'uid', 'displayName', 'role', 'is_approved_bypass', 'orgBranchId', 'orgDepartmentId',
+        'orgSectionId', 'verifiedHours', 'badgesCount', 'createdAt', 'updatedAt'
+      ]) &&
+      data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+      data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+      data.role in ['admin', 'staff', 'volunteer', 'section_lead', 'department_manager', 'branch_director', 'super_admin'] &&
+      data.verifiedHours is number && data.verifiedHours >= 0 && data.verifiedHours <= 100000 &&
+      data.badgesCount is int && data.badgesCount >= 0 && data.badgesCount <= 1000 &&
+      (!('is_approved_bypass' in data) || data.is_approved_bypass is bool) &&
+      (!('orgBranchId' in data) || (data.orgBranchId is string && data.orgBranchId.size() <= 128)) &&
+      (!('orgDepartmentId' in data) || (data.orgDepartmentId is string && data.orgDepartmentId.size() <= 128)) &&
+      (!('orgSectionId' in data) || (data.orgSectionId is string && data.orgSectionId.size() <= 128));
+    }
+
+    function isValidCommunity(data) {
+      return data.keys().hasAll([
+        'id', 'name', 'description', 'location', 'created_by', 'created_at', 'updated_at'
+      ]) &&
+      data.keys().hasOnly([
+        'id', 'name', 'nameAr', 'nameEn', 'description', 'location',
+        'google_classroom_id', 'google_classroom_link', 'created_by', 'created_at', 'updated_at'
+      ]) &&
+      isValidId(data.id) &&
+      data.name is string && data.name.size() >= 1 && data.name.size() <= 150 &&
+      data.description is string && data.description.size() <= 2000 &&
+      data.location is string && data.location.size() <= 200 &&
+      data.created_by is string && data.created_by.size() >= 1 && data.created_by.size() <= 128 &&
+      (!('nameAr' in data) || (data.nameAr is string && data.nameAr.size() <= 150)) &&
+      (!('nameEn' in data) || (data.nameEn is string && data.nameEn.size() <= 150)) &&
+      (!('google_classroom_id' in data) || (data.google_classroom_id is string && data.google_classroom_id.size() <= 128)) &&
+      (!('google_classroom_link' in data) || (data.google_classroom_link is string && data.google_classroom_link.size() <= 300));
+    }
+
+    function isValidGroup(data) {
+      return data.keys().hasAll([
+        'id', 'community_id', 'name', 'type', 'description', 'created_by', 'created_at', 'updated_at'
+      ]) &&
+      data.keys().hasOnly([
+        'id', 'community_id', 'name', 'nameAr', 'nameEn', 'type', 'description',
+        'google_classroom_id', 'google_classroom_link', 'created_by', 'created_at', 'updated_at'
+      ]) &&
+      isValidId(data.id) &&
+      isValidId(data.community_id) &&
+      data.name is string && data.name.size() >= 1 && data.name.size() <= 150 &&
+      data.type in ['department', 'section'] &&
+      data.description is string && data.description.size() <= 2000 &&
+      data.created_by is string && data.created_by.size() >= 1 && data.created_by.size() <= 128 &&
+      (!('nameAr' in data) || (data.nameAr is string && data.nameAr.size() <= 150)) &&
+      (!('nameEn' in data) || (data.nameEn is string && data.nameEn.size() <= 150)) &&
+      (!('google_classroom_id' in data) || (data.google_classroom_id is string && data.google_classroom_id.size() <= 128)) &&
+      (!('google_classroom_link' in data) || (data.google_classroom_link is string && data.google_classroom_link.size() <= 300));
+    }
+
+    function isValidMembershipRequest(data) {
+      return data.keys().hasAll([
+        'id', 'user_id', 'user_name', 'target_type', 'target_id', 'status', 'created_at', 'updated_at'
+      ]) &&
+      data.keys().hasOnly([
+        'id', 'user_id', 'user_name', 'target_type', 'target_id', 'community_id',
+        'status', 'reviewed_by', 'created_at', 'updated_at'
+      ]) &&
+      isValidId(data.id) &&
+      data.user_id is string && data.user_id.size() >= 1 && data.user_id.size() <= 128 &&
+      data.user_name is string && data.user_name.size() >= 1 && data.user_name.size() <= 120 &&
+      data.target_type in ['community', 'group'] &&
+      isValidId(data.target_id) &&
+      data.status in ['pending', 'approved', 'rejected'] &&
+      (!('community_id' in data) || (data.community_id is string && data.community_id.size() <= 128)) &&
+      (!('reviewed_by' in data) || (data.reviewed_by is string && data.reviewed_by.size() <= 128));
+    }
+
+    function isValidPost(data) {
+      return data.keys().hasAll([
+        'id', 'author_id', 'author_name', 'is_global', 'content', 'created_at', 'updated_at'
+      ]) &&
+      data.keys().hasOnly([
+        'id', 'author_id', 'author_name', 'author_role', 'community_id', 'group_id',
+        'is_global', 'content', 'created_at', 'updated_at'
+      ]) &&
+      isValidId(data.id) &&
+      data.author_id is string && data.author_id.size() >= 1 && data.author_id.size() <= 128 &&
+      data.author_name is string && data.author_name.size() >= 1 && data.author_name.size() <= 120 &&
+      data.is_global is bool &&
+      data.content is string && data.content.size() >= 1 && data.content.size() <= 4000 &&
+      (!('author_role' in data) || (data.author_role is string && data.author_role.size() <= 40)) &&
+      (!('community_id' in data) || (data.community_id is string && data.community_id.size() <= 128)) &&
+      (!('group_id' in data) || (data.group_id is string && data.group_id.size() <= 128));
+    }
+
+    function isValidOrgUnit(data) {
+      return data.keys().hasAll([
+        'id', 'nameAr', 'nameEn', 'type', 'code', 'memberCount', 'createdBy', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id', 'nameAr', 'nameEn', 'type', 'parentId', 'region', 'code',
+        'leadName', 'memberCount', 'createdBy', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.id) &&
+      data.nameAr is string && data.nameAr.size() >= 1 && data.nameAr.size() <= 150 &&
+      data.nameEn is string && data.nameEn.size() >= 1 && data.nameEn.size() <= 150 &&
+      data.type in ['global_hq', 'branch', 'department', 'section'] &&
+      data.code is string && data.code.size() >= 2 && data.code.size() <= 24 &&
+      data.memberCount is int && data.memberCount >= 0 && data.memberCount <= 1000000 &&
+      data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+      (!('parentId' in data) || (data.parentId is string && data.parentId.size() <= 128)) &&
+      (!('region' in data) || (data.region is string && data.region.size() <= 100)) &&
+      (!('leadName' in data) || (data.leadName is string && data.leadName.size() <= 120));
+    }
+
+    function isValidEvent(data) {
+      return data.keys().hasAll([
+        'id', 'titleAr', 'titleEn', 'mode', 'capacity', 'registeredCount',
+        'orgBranchId', 'qrCheckInCode', 'hoursValue', 'status', 'createdBy', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id', 'titleAr', 'titleEn', 'descriptionAr', 'descriptionEn', 'mode',
+        'location', 'meetUri', 'meetSpaceName', 'google_classroom_id', 'google_classroom_link',
+        'capacity', 'registeredCount', 'orgBranchId', 'orgDepartmentId', 'orgSectionId', 'qrCheckInCode',
+        'startAt', 'endAt', 'hoursValue', 'status', 'createdBy', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.id) &&
+      data.titleAr is string && data.titleAr.size() >= 1 && data.titleAr.size() <= 200 &&
+      data.titleEn is string && data.titleEn.size() >= 1 && data.titleEn.size() <= 200 &&
+      data.mode in ['in_person', 'online', 'hybrid'] &&
+      data.capacity is int && data.capacity >= 1 && data.capacity <= 50000 &&
+      data.registeredCount is int && data.registeredCount >= 0 && data.registeredCount <= data.capacity &&
+      data.orgBranchId is string && data.orgBranchId.size() >= 1 && data.orgBranchId.size() <= 128 &&
+      data.qrCheckInCode is string && data.qrCheckInCode.size() >= 4 && data.qrCheckInCode.size() <= 64 &&
+      data.hoursValue is number && data.hoursValue >= 0.5 && data.hoursValue <= 500 &&
+      data.status in ['upcoming', 'ongoing', 'completed', 'cancelled'] &&
+      data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+      (!('descriptionAr' in data) || (data.descriptionAr is string && data.descriptionAr.size() <= 2000)) &&
+      (!('descriptionEn' in data) || (data.descriptionEn is string && data.descriptionEn.size() <= 2000)) &&
+      (!('location' in data) || (data.location is string && data.location.size() <= 240)) &&
+      (!('meetUri' in data) || (data.meetUri is string && data.meetUri.size() <= 300)) &&
+      (!('meetSpaceName' in data) || (data.meetSpaceName is string && data.meetSpaceName.size() <= 200)) &&
+      (!('google_classroom_id' in data) || (data.google_classroom_id is string && data.google_classroom_id.size() <= 128)) &&
+      (!('google_classroom_link' in data) || (data.google_classroom_link is string && data.google_classroom_link.size() <= 300)) &&
+      (!('orgDepartmentId' in data) || (data.orgDepartmentId is string && data.orgDepartmentId.size() <= 128)) &&
+      (!('orgSectionId' in data) || (data.orgSectionId is string && data.orgSectionId.size() <= 128)) &&
+      (!('startAt' in data) || (data.startAt is string && data.startAt.size() <= 40)) &&
+      (!('endAt' in data) || (data.endAt is string && data.endAt.size() <= 40));
+    }
+
+    function isValidRegistration(data) {
+      return data.keys().hasAll([
+        'id', 'eventId', 'eventTitle', 'userId', 'userName', 'status',
+        'hoursLogged', 'hoursStatus', 'qrVerified', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id', 'eventId', 'eventTitle', 'userId', 'userName', 'orgBranchId',
+        'orgDepartmentId', 'orgSectionId', 'status', 'hoursLogged', 'hoursStatus',
+        'approvedBy', 'qrVerified', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.id) &&
+      isValidId(data.eventId) &&
+      data.eventTitle is string && data.eventTitle.size() >= 1 && data.eventTitle.size() <= 200 &&
+      data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+      data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 120 &&
+      data.status in ['registered', 'checked_in', 'completed', 'cancelled'] &&
+      data.hoursLogged is number && data.hoursLogged >= 0 && data.hoursLogged <= 500 &&
+      data.hoursStatus in ['pending', 'approved', 'rejected'] &&
+      data.qrVerified is bool &&
+      (!('orgBranchId' in data) || (data.orgBranchId is string && data.orgBranchId.size() <= 128)) &&
+      (!('orgDepartmentId' in data) || (data.orgDepartmentId is string && data.orgDepartmentId.size() <= 128)) &&
+      (!('orgSectionId' in data) || (data.orgSectionId is string && data.orgSectionId.size() <= 128)) &&
+      (!('approvedBy' in data) || (data.approvedBy is string && data.approvedBy.size() <= 128));
+    }
+
+    function isValidCertificate(data) {
+      return data.keys().hasAll([
+        'verificationId', 'userId', 'recipientName', 'eventTitleAr', 'eventTitleEn',
+        'hours', 'status', 'issuedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'verificationId', 'userId', 'recipientName', 'eventId', 'eventTitleAr',
+        'eventTitleEn', 'branchNameAr', 'branchNameEn', 'hours', 'status', 'issuedBy', 'issuedAt'
+      ]) &&
+      isValidId(data.verificationId) &&
+      data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+      data.recipientName is string && data.recipientName.size() >= 1 && data.recipientName.size() <= 120 &&
+      data.eventTitleAr is string && data.eventTitleAr.size() >= 1 && data.eventTitleAr.size() <= 200 &&
+      data.eventTitleEn is string && data.eventTitleEn.size() >= 1 && data.eventTitleEn.size() <= 200 &&
+      data.hours is number && data.hours >= 0.5 && data.hours <= 10000 &&
+      data.status in ['valid', 'revoked'] &&
+      (!('eventId' in data) || (data.eventId is string && data.eventId.size() <= 128)) &&
+      (!('branchNameAr' in data) || (data.branchNameAr is string && data.branchNameAr.size() <= 150)) &&
+      (!('branchNameEn' in data) || (data.branchNameEn is string && data.branchNameEn.size() <= 150)) &&
+      (!('issuedBy' in data) || (data.issuedBy is string && data.issuedBy.size() <= 120));
+    }
+
+    function isValidMeetingRoom(data) {
+      return data.keys().hasAll([
+        'id', 'titleAr', 'titleEn', 'meetUri', 'accessType', 'waitingRoomEnabled',
+        'hostUid', 'hostName', 'status', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id', 'titleAr', 'titleEn', 'meetUri', 'meetSpaceName', 'meetingCode',
+        'accessType', 'waitingRoomEnabled', 'passcodeHash', 'orgBranchId',
+        'orgDepartmentId', 'hostUid', 'hostName', 'status', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.id) &&
+      data.titleAr is string && data.titleAr.size() >= 1 && data.titleAr.size() <= 200 &&
+      data.titleEn is string && data.titleEn.size() >= 1 && data.titleEn.size() <= 200 &&
+      data.meetUri is string && data.meetUri.size() >= 1 && data.meetUri.size() <= 300 &&
+      data.accessType in ['TRUSTED', 'RESTRICTED', 'OPEN'] &&
+      data.waitingRoomEnabled is bool &&
+      data.hostUid is string && data.hostUid.size() >= 1 && data.hostUid.size() <= 128 &&
+      data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 120 &&
+      data.status in ['scheduled', 'live', 'ended'] &&
+      (!('meetSpaceName' in data) || (data.meetSpaceName is string && data.meetSpaceName.size() <= 200)) &&
+      (!('meetingCode' in data) || (data.meetingCode is string && data.meetingCode.size() <= 40)) &&
+      (!('passcodeHash' in data) || (data.passcodeHash is string && data.passcodeHash.size() <= 128)) &&
+      (!('orgBranchId' in data) || (data.orgBranchId is string && data.orgBranchId.size() <= 128)) &&
+      (!('orgDepartmentId' in data) || (data.orgDepartmentId is string && data.orgDepartmentId.size() <= 128));
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['id', 'actorUid', 'actorName', 'action', 'targetPath', 'summary', 'createdAt']) &&
+      data.keys().hasOnly(['id', 'actorUid', 'actorName', 'action', 'targetPath', 'summary', 'createdAt']) &&
+      isValidId(data.id) &&
+      data.actorUid is string && data.actorUid.size() >= 1 && data.actorUid.size() <= 128 &&
+      data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 120 &&
+      data.action is string && data.action.size() >= 1 && data.action.size() <= 120 &&
+      data.targetPath is string && data.targetPath.size() >= 1 && data.targetPath.size() <= 200 &&
+      data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 500;
+    }
+
+    // ====================
+    // Collection Rules
+    // ====================
+
+    // Private User Accounts (PII isolated)
+    match /users/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(uid) && isVerifiedUser() && isOwner(uid) &&
+        isValidUser(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        incoming().verifiedHours == 0 &&
+        incoming().pendingHours == 0 &&
+        incoming().status == 'active' &&
+        (
+          (incoming().role == 'volunteer' && (!('is_approved_bypass' in incoming()) || incoming().is_approved_bypass == false)) ||
+          (isBootstrapSuperAdmin() && incoming().role in ['admin', 'super_admin'] && incoming().is_approved_bypass == true)
+        );
+      allow update: if isValidId(uid) && isVerifiedUser() && isValidUser(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().email == existing().email &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'role', 'is_approved_bypass', 'status', 'orgBranchId', 'orgDepartmentId', 'orgSectionId',
+            'verifiedHours', 'pendingHours', 'updatedAt'
+          ])) ||
+          (isOwner(uid) && incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName', 'country', 'phone', 'preferredLanguage', 'skills',
+            'twoFactorEnabled', 'orgBranchId', 'orgDepartmentId', 'orgSectionId', 'updatedAt'
+          ]))
+        );
+      allow delete: if isValidId(uid) && isAdmin();
+    }
+
+    // Non-PII Volunteer & Staff Directory
+    match /userPublicProfiles/{uid} {
+      allow get: if isValidId(uid) && isSignedIn();
+      allow list: if isSignedIn() && (isAdmin() || resource.data.role in [
+        'admin', 'staff', 'volunteer', 'section_lead', 'department_manager', 'branch_director', 'super_admin'
+      ]);
+      allow create: if isValidId(uid) && isVerifiedUser() && isOwner(uid) &&
+        isValidUserPublicProfile(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        incoming().verifiedHours == 0 &&
+        incoming().badgesCount == 0 &&
+        (
+          (incoming().role == 'volunteer' && (!('is_approved_bypass' in incoming()) || incoming().is_approved_bypass == false)) ||
+          (isBootstrapSuperAdmin() && incoming().role in ['admin', 'super_admin'] && incoming().is_approved_bypass == true)
+        );
+      allow update: if isValidId(uid) && isVerifiedUser() && isValidUserPublicProfile(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (isStaffOrAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'role', 'is_approved_bypass', 'verifiedHours', 'badgesCount', 'orgBranchId', 'orgDepartmentId', 'orgSectionId', 'updatedAt'
+          ])) ||
+          (isOwner(uid) && incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName', 'orgBranchId', 'orgDepartmentId', 'orgSectionId', 'updatedAt'
+          ]))
+        );
+      allow delete: if isValidId(uid) && isAdmin();
+    }
+
+    // Communities (Branches)
+    match /communities/{communityId} {
+      allow get: if isValidId(communityId) && isSignedIn();
+      allow list: if isSignedIn() && (isAdmin() || resource.data.created_by > '');
+      allow create: if isValidId(communityId) && isVerifiedUser() && isAdmin() &&
+        isValidCommunity(incoming()) &&
+        incoming().id == communityId &&
+        incoming().created_by == request.auth.uid &&
+        incoming().created_at == request.time &&
+        incoming().updated_at == request.time;
+      allow update: if isValidId(communityId) && isVerifiedUser() && isAdmin() &&
+        isValidCommunity(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().created_by == existing().created_by &&
+        incoming().created_at == existing().created_at &&
+        incoming().updated_at == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'nameAr', 'nameEn', 'description', 'location',
+          'google_classroom_id', 'google_classroom_link', 'updated_at'
+        ]);
+      allow delete: if isValidId(communityId) && isVerifiedUser() && isAdmin();
+    }
+
+    // Groups (Departments & Sections nested under Communities)
+    match /groups/{groupId} {
+      allow get: if isValidId(groupId) && isSignedIn();
+      allow list: if isSignedIn() && (isAdmin() || resource.data.type in ['department', 'section']);
+      allow create: if isValidId(groupId) && isVerifiedUser() && isAdmin() &&
+        isValidGroup(incoming()) &&
+        incoming().id == groupId &&
+        incoming().created_by == request.auth.uid &&
+        incoming().created_at == request.time &&
+        incoming().updated_at == request.time &&
+        existsAfter(/databases/$(database)/documents/communities/$(incoming().community_id));
+      allow update: if isValidId(groupId) && isVerifiedUser() && isAdmin() &&
+        isValidGroup(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().community_id == existing().community_id &&
+        incoming().created_by == existing().created_by &&
+        incoming().created_at == existing().created_at &&
+        incoming().updated_at == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'nameAr', 'nameEn', 'type', 'description',
+          'google_classroom_id', 'google_classroom_link', 'updated_at'
+        ]);
+      allow delete: if isValidId(groupId) && isVerifiedUser() && isAdmin();
+    }
+
+    // Membership Requests & Approval Workflow
+    match /membership_requests/{requestId} {
+      allow get: if isValidId(requestId) && isSignedIn() && (existing().user_id == request.auth.uid || isStaffOrAdmin());
+      allow list: if isSignedIn() && (resource.data.user_id == request.auth.uid || isStaffOrAdmin());
+      allow create: if isValidId(requestId) && isVerifiedUser() &&
+        isValidMembershipRequest(incoming()) &&
+        incoming().id == requestId &&
+        requestId == (incoming().user_id + '_' + incoming().target_type + '_' + incoming().target_id) &&
+        incoming().created_at == request.time &&
+        incoming().updated_at == request.time &&
+        (
+          (incoming().target_type == 'community' && exists(/databases/$(database)/documents/communities/$(incoming().target_id))) ||
+          (incoming().target_type == 'group' && exists(/databases/$(database)/documents/groups/$(incoming().target_id)))
+        ) &&
+        (
+          (incoming().user_id == request.auth.uid && incoming().status == 'pending') ||
+          isAdmin()
+        );
+      allow update: if isValidId(requestId) && isVerifiedUser() &&
+        isValidMembershipRequest(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().user_id == existing().user_id &&
+        incoming().target_type == existing().target_type &&
+        incoming().target_id == existing().target_id &&
+        incoming().created_at == existing().created_at &&
+        incoming().updated_at == request.time &&
+        (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'reviewed_by', 'updated_at'
+          ])) ||
+          (
+            isStaffOrAdmin() &&
+            ('community_id' in existing()) &&
+            isApprovedCommunityMember(existing().community_id) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reviewed_by', 'updated_at'])
+          ) ||
+          (
+            isOwner(existing().user_id) &&
+            existing().status == 'rejected' &&
+            incoming().status == 'pending' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updated_at'])
+          )
+        );
+      allow delete: if isValidId(requestId) && isVerifiedUser() && (
+        isAdmin() || (isOwner(existing().user_id) && existing().status in ['pending', 'rejected'])
+      );
+    }
+
+    // Posts (Global Home Feed + Community-scoped + Group-scoped)
+    match /posts/{postId} {
+      allow get: if isValidId(postId) && isSignedIn() && (
+        existing().is_global == true ||
+        isAdmin() ||
+        existing().author_id == request.auth.uid ||
+        (('group_id' in existing()) && existing().group_id != '' && isApprovedGroupMember(existing().group_id)) ||
+        ((!('group_id' in existing()) || existing().group_id == '') && ('community_id' in existing()) && existing().community_id != '' && isApprovedCommunityMember(existing().community_id))
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        resource.data.is_global == true ||
+        resource.data.author_id == request.auth.uid ||
+        (('group_id' in resource.data) && resource.data.group_id != '' && isApprovedGroupMember(resource.data.group_id)) ||
+        ((!('group_id' in resource.data) || resource.data.group_id == '') && ('community_id' in resource.data) && resource.data.community_id != '' && isApprovedCommunityMember(resource.data.community_id))
+      );
+      allow create: if isValidId(postId) && isVerifiedUser() &&
+        isValidPost(incoming()) &&
+        incoming().id == postId &&
+        incoming().author_id == request.auth.uid &&
+        incoming().created_at == request.time &&
+        incoming().updated_at == request.time &&
+        (
+          isAdmin() ||
+          (
+            incoming().is_global == false &&
+            (
+              (('group_id' in incoming()) && incoming().group_id != '' && isApprovedGroupMember(incoming().group_id)) ||
+              ((!('group_id' in incoming()) || incoming().group_id == '') && ('community_id' in incoming()) && incoming().community_id != '' && isApprovedCommunityMember(incoming().community_id))
+            )
+          )
+        );
+      allow update: if isValidId(postId) && isVerifiedUser() &&
+        isValidPost(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().author_id == existing().author_id &&
+        incoming().created_at == existing().created_at &&
+        incoming().updated_at == request.time &&
+        (isAdmin() || existing().author_id == request.auth.uid) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['content', 'updated_at']);
+      allow delete: if isValidId(postId) && isVerifiedUser() && (
+        isAdmin() || existing().author_id == request.auth.uid
+      );
+    }
+
+    // Legacy Organizational Hierarchy (Reporting Compatibility)
+    match /orgUnits/{unitId} {
+      allow get: if isValidId(unitId) && isSignedIn();
+      allow list: if isSignedIn() && (isAdmin() || resource.data.type in ['global_hq', 'branch', 'department', 'section']);
+      allow create: if isValidId(unitId) && isVerifiedUser() && isStaffOrAdmin() &&
+        isValidOrgUnit(incoming()) &&
+        incoming().id == unitId &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(unitId) && isVerifiedUser() && isStaffOrAdmin() &&
+        isValidOrgUnit(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'nameAr', 'nameEn', 'parentId', 'region', 'code', 'leadName', 'memberCount', 'updatedAt'
+        ]);
+      allow delete: if isValidId(unitId) && isAdmin();
+    }
+
+    // Events Engine
+    match /events/{eventId} {
+      allow get: if isValidId(eventId) && isSignedIn();
+      allow list: if isSignedIn() && (isAdmin() || resource.data.status in ['upcoming', 'ongoing', 'completed', 'cancelled']);
+      allow create: if isValidId(eventId) && isVerifiedUser() && isStaffOrAdmin() &&
+        isValidEvent(incoming()) &&
+        incoming().id == eventId &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(eventId) && isVerifiedUser() && isValidEvent(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'titleAr', 'titleEn', 'descriptionAr', 'descriptionEn', 'mode',
+            'location', 'meetUri', 'meetSpaceName', 'google_classroom_id', 'google_classroom_link',
+            'capacity', 'registeredCount', 'orgBranchId', 'orgDepartmentId', 'orgSectionId',
+            'startAt', 'endAt', 'hoursValue', 'status', 'updatedAt'
+          ])) ||
+          (isStaffOrAdmin() && existing().status != 'completed' && incoming().diff(existing()).affectedKeys().hasOnly([
+            'titleAr', 'titleEn', 'descriptionAr', 'descriptionEn', 'mode',
+            'location', 'meetUri', 'meetSpaceName', 'google_classroom_id', 'google_classroom_link',
+            'capacity', 'orgBranchId', 'orgDepartmentId', 'orgSectionId',
+            'startAt', 'endAt', 'hoursValue', 'status', 'updatedAt'
+          ])) ||
+          (existing().status in ['upcoming', 'ongoing'] && incoming().diff(existing()).affectedKeys().hasOnly([
+            'registeredCount', 'updatedAt'
+          ]))
+        );
+      allow delete: if isValidId(eventId) && isAdmin();
+    }
+
+    // Registrations & Time Tracking
+    match /registrations/{regId} {
+      allow get: if isValidId(regId) && isSignedIn() && (existing().userId == request.auth.uid || isStaffOrAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isStaffOrAdmin());
+      allow create: if isValidId(regId) && isVerifiedUser() &&
+        isValidRegistration(incoming()) &&
+        incoming().id == regId &&
+        incoming().userId == request.auth.uid &&
+        incoming().status == 'registered' &&
+        incoming().hoursStatus == 'pending' &&
+        incoming().qrVerified == false &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/events/$(incoming().eventId));
+      allow update: if isValidId(regId) && isVerifiedUser() &&
+        isValidRegistration(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().userId == existing().userId &&
+        incoming().eventId == existing().eventId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (isStaffOrAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'hoursLogged', 'hoursStatus', 'approvedBy', 'qrVerified', 'updatedAt'
+          ])) ||
+          (isOwner(existing().userId) && existing().hoursStatus == 'pending' && incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'qrVerified', 'hoursLogged', 'updatedAt'
+          ]))
+        );
+      allow delete: if isValidId(regId) && isVerifiedUser() && (
+        isAdmin() || (isOwner(existing().userId) && existing().hoursStatus == 'pending')
+      );
+    }
+
+    // Public Digital Certificates Verification Portal (Non-PII)
+    match /publicCertificates/{verificationId} {
+      allow get: if isValidId(verificationId);
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isStaffOrAdmin());
+      allow create: if isValidId(verificationId) && isVerifiedUser() &&
+        isValidCertificate(incoming()) &&
+        incoming().verificationId == verificationId &&
+        (incoming().userId == request.auth.uid || isStaffOrAdmin()) &&
+        incoming().status == 'valid' &&
+        incoming().issuedAt == request.time;
+      allow update: if isValidId(verificationId) && isAdmin() &&
+        isValidCertificate(incoming()) &&
+        incoming().verificationId == existing().verificationId &&
+        incoming().userId == existing().userId &&
+        incoming().issuedAt == existing().issuedAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status']);
+      allow delete: if isValidId(verificationId) && isAdmin();
+    }
+
+    // Google Meet Video Conference Rooms
+    match /meetingRooms/{roomId} {
+      allow get: if isValidId(roomId) && isSignedIn();
+      allow list: if isSignedIn() && (isAdmin() || resource.data.status in ['scheduled', 'live', 'ended']);
+      allow create: if isValidId(roomId) && isVerifiedUser() &&
+        isValidMeetingRoom(incoming()) &&
+        incoming().id == roomId &&
+        incoming().hostUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(roomId) && isVerifiedUser() &&
+        isValidMeetingRoom(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().hostUid == existing().hostUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (isAdmin() || existing().hostUid == request.auth.uid || isStaffOrAdmin()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'titleAr', 'titleEn', 'accessType', 'waitingRoomEnabled', 'passcodeHash', 'status', 'updatedAt'
+        ]);
+      allow delete: if isValidId(roomId) && isVerifiedUser() && (
+        isAdmin() || existing().hostUid == request.auth.uid
+      );
+    }
+
+    // Immutable Security & Governance Audit Trail
+    match /auditLogs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(logId) && isVerifiedUser() &&
+        isValidAuditLog(incoming()) &&
+        incoming().id == logId &&
+        incoming().actorUid == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+  }
+}

@@ -1,0 +1,308 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Authenticated IPSF member account with private PII, role (admin, staff, volunteer), and admin approval bypass flag.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["admin", "staff", "volunteer", "section_lead", "department_manager", "branch_director", "super_admin"] },
+        "is_approved_bypass": { "type": "boolean" },
+        "orgBranchId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]*$" },
+        "orgDepartmentId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]*$" },
+        "orgSectionId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]*$" },
+        "country": { "type": "string", "maxLength": 80 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "preferredLanguage": { "type": "string", "enum": ["ar", "en"] },
+        "skills": { "type": "array", "maxLength": 15 },
+        "verifiedHours": { "type": "number" },
+        "pendingHours": { "type": "number" },
+        "twoFactorEnabled": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["active", "suspended"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "is_approved_bypass", "verifiedHours", "pendingHours", "twoFactorEnabled", "status", "createdAt", "updatedAt"]
+    },
+    "UserPublicProfile": {
+      "title": "UserPublicProfile",
+      "description": "Non-PII directory profile for IPSF members, staff, and admins.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["admin", "staff", "volunteer", "section_lead", "department_manager", "branch_director", "super_admin"] },
+        "is_approved_bypass": { "type": "boolean" },
+        "orgBranchId": { "type": "string", "maxLength": 128 },
+        "orgDepartmentId": { "type": "string", "maxLength": 128 },
+        "orgSectionId": { "type": "string", "maxLength": 128 },
+        "verifiedHours": { "type": "number" },
+        "badgesCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "role", "verifiedHours", "badgesCount", "createdAt", "updatedAt"]
+    },
+    "Community": {
+      "title": "Community",
+      "description": "Branch represented as an independent Community with Google Classroom link and member isolation.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "nameAr": { "type": "string", "maxLength": 150 },
+        "nameEn": { "type": "string", "maxLength": 150 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "location": { "type": "string", "maxLength": 200 },
+        "google_classroom_id": { "type": "string", "maxLength": 128 },
+        "google_classroom_link": { "type": "string", "maxLength": 300 },
+        "created_by": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "description", "location", "created_by", "created_at", "updated_at"]
+    },
+    "Group": {
+      "title": "Group",
+      "description": "Department or Section nested inside a Community (Branch), cascade-deleted with its Community.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "community_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "nameAr": { "type": "string", "maxLength": 150 },
+        "nameEn": { "type": "string", "maxLength": 150 },
+        "type": { "type": "string", "enum": ["department", "section"] },
+        "description": { "type": "string", "maxLength": 2000 },
+        "google_classroom_id": { "type": "string", "maxLength": 128 },
+        "google_classroom_link": { "type": "string", "maxLength": 300 },
+        "created_by": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "community_id", "name", "type", "description", "created_by", "created_at", "updated_at"]
+    },
+    "MembershipRequest": {
+      "title": "MembershipRequest",
+      "description": "Join request and membership state for a Community or Group; Admins automatically bypass approval.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "user_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "user_name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "target_type": { "type": "string", "enum": ["community", "group"] },
+        "target_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "community_id": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "reviewed_by": { "type": "string", "maxLength": 128 },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "user_id", "user_name", "target_type", "target_id", "status", "created_at", "updated_at"]
+    },
+    "Post": {
+      "title": "Post",
+      "description": "Home feed, community, or group post.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "author_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "author_name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "author_role": { "type": "string", "maxLength": 40 },
+        "community_id": { "type": "string", "maxLength": 128 },
+        "group_id": { "type": "string", "maxLength": 128 },
+        "is_global": { "type": "boolean" },
+        "content": { "type": "string", "minLength": 1, "maxLength": 4000 },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "author_id", "author_name", "is_global", "content", "created_at", "updated_at"]
+    },
+    "OrgUnit": {
+      "title": "OrgUnit",
+      "description": "Legacy organizational hierarchy node preserved for backward compatibility.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "nameAr": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "nameEn": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "type": { "type": "string", "enum": ["global_hq", "branch", "department", "section"] },
+        "parentId": { "type": "string", "maxLength": 128 },
+        "region": { "type": "string", "maxLength": 100 },
+        "code": { "type": "string", "minLength": 2, "maxLength": 24 },
+        "leadName": { "type": "string", "maxLength": 120 },
+        "memberCount": { "type": "integer" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "nameAr", "nameEn", "type", "code", "memberCount", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Event": {
+      "title": "Event",
+      "description": "Volunteering/training event linked to branches/communities with QR, Meet, and Google Classroom support.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "titleAr": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "titleEn": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "descriptionAr": { "type": "string", "maxLength": 2000 },
+        "descriptionEn": { "type": "string", "maxLength": 2000 },
+        "mode": { "type": "string", "enum": ["in_person", "online", "hybrid"] },
+        "location": { "type": "string", "maxLength": 240 },
+        "meetUri": { "type": "string", "maxLength": 300 },
+        "meetSpaceName": { "type": "string", "maxLength": 200 },
+        "google_classroom_id": { "type": "string", "maxLength": 128 },
+        "google_classroom_link": { "type": "string", "maxLength": 300 },
+        "capacity": { "type": "integer" },
+        "registeredCount": { "type": "integer" },
+        "orgBranchId": { "type": "string", "maxLength": 128 },
+        "orgDepartmentId": { "type": "string", "maxLength": 128 },
+        "orgSectionId": { "type": "string", "maxLength": 128 },
+        "qrCheckInCode": { "type": "string", "minLength": 4, "maxLength": 64 },
+        "startAt": { "type": "string", "maxLength": 40 },
+        "endAt": { "type": "string", "maxLength": 40 },
+        "hoursValue": { "type": "number" },
+        "status": { "type": "string", "enum": ["upcoming", "ongoing", "completed", "cancelled"] },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "titleAr", "titleEn", "mode", "capacity", "registeredCount", "orgBranchId", "qrCheckInCode", "hoursValue", "status", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Registration": {
+      "title": "Registration",
+      "description": "Volunteer event enrollment, QR check-in state, and hours approval record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "eventId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "eventTitle": { "type": "string", "maxLength": 200 },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "userName": { "type": "string", "maxLength": 120 },
+        "orgBranchId": { "type": "string", "maxLength": 128 },
+        "orgDepartmentId": { "type": "string", "maxLength": 128 },
+        "orgSectionId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["registered", "checked_in", "completed", "cancelled"] },
+        "hoursLogged": { "type": "number" },
+        "hoursStatus": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "approvedBy": { "type": "string", "maxLength": 128 },
+        "qrVerified": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "eventId", "eventTitle", "userId", "userName", "status", "hoursLogged", "hoursStatus", "qrVerified", "createdAt", "updatedAt"]
+    },
+    "PublicCertificate": {
+      "title": "PublicCertificate",
+      "description": "Verifiable digital volunteer certificate without PII for public QR verification.",
+      "type": "object",
+      "properties": {
+        "verificationId": { "type": "string", "minLength": 6, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "recipientName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "eventId": { "type": "string", "maxLength": 128 },
+        "eventTitleAr": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "eventTitleEn": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "branchNameAr": { "type": "string", "maxLength": 150 },
+        "branchNameEn": { "type": "string", "maxLength": 150 },
+        "hours": { "type": "number" },
+        "status": { "type": "string", "enum": ["valid", "revoked"] },
+        "issuedBy": { "type": "string", "maxLength": 120 },
+        "issuedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["verificationId", "userId", "recipientName", "eventTitleAr", "eventTitleEn", "hours", "status", "issuedAt"]
+    },
+    "MeetingRoom": {
+      "title": "MeetingRoom",
+      "description": "Google Meet video conference space with waiting room and access controls.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "titleAr": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "titleEn": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "meetUri": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "meetSpaceName": { "type": "string", "maxLength": 200 },
+        "meetingCode": { "type": "string", "maxLength": 40 },
+        "accessType": { "type": "string", "enum": ["TRUSTED", "RESTRICTED", "OPEN"] },
+        "waitingRoomEnabled": { "type": "boolean" },
+        "passcodeHash": { "type": "string", "maxLength": 128 },
+        "orgBranchId": { "type": "string", "maxLength": 128 },
+        "orgDepartmentId": { "type": "string", "maxLength": 128 },
+        "hostUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "hostName": { "type": "string", "maxLength": 120 },
+        "status": { "type": "string", "enum": ["scheduled", "live", "ended"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "titleAr", "titleEn", "meetUri", "accessType", "waitingRoomEnabled", "hostUid", "hostName", "status", "createdAt", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable security and governance audit trail entry.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorName": { "type": "string", "maxLength": 120 },
+        "action": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "targetPath": { "type": "string", "maxLength": 200 },
+        "summary": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "actorUid", "actorName", "action", "targetPath", "summary", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "Private user account profiles with PII, RBAC role, and admin bypass flag."
+    },
+    "/userPublicProfiles/{uid}": {
+      "schema": { "$ref": "#/entities/UserPublicProfile" },
+      "description": "Non-PII directory of IPSF members, staff, and admins."
+    },
+    "/communities/{communityId}": {
+      "schema": { "$ref": "#/entities/Community" },
+      "description": "Branches represented as independent communities with optional Google Classroom integration."
+    },
+    "/groups/{groupId}": {
+      "schema": { "$ref": "#/entities/Group" },
+      "description": "Departments and sections nested under communities with cascade delete support."
+    },
+    "/membership_requests/{requestId}": {
+      "schema": { "$ref": "#/entities/MembershipRequest" },
+      "description": "Pending, approved, or rejected join requests for communities and groups."
+    },
+    "/posts/{postId}": {
+      "schema": { "$ref": "#/entities/Post" },
+      "description": "Home feed posts (global, community-scoped, or group-scoped)."
+    },
+    "/orgUnits/{unitId}": {
+      "schema": { "$ref": "#/entities/OrgUnit" },
+      "description": "Organizational hierarchy units preserved for reporting compatibility."
+    },
+    "/events/{eventId}": {
+      "schema": { "$ref": "#/entities/Event" },
+      "description": "Volunteering events bound to organizational units with Meet & Google Classroom support."
+    },
+    "/registrations/{regId}": {
+      "schema": { "$ref": "#/entities/Registration" },
+      "description": "Event registrations, QR attendance check-ins, and hours logs."
+    },
+    "/publicCertificates/{verificationId}": {
+      "schema": { "$ref": "#/entities/PublicCertificate" },
+      "description": "Publicly verifiable volunteer certificates without PII."
+    },
+    "/meetingRooms/{roomId}": {
+      "schema": { "$ref": "#/entities/MeetingRoom" },
+      "description": "Google Meet video conference spaces and access settings."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable security and governance audit trail."
+    }
+  }
+}
